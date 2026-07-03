@@ -1,0 +1,823 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mart-In | Smart Shopping</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        indigo: { 600: '#4f46e5', 50: '#eef2ff', 100: '#e0e7ff', 500: '#6366f1', 700: '#4338ca' },
+                        emerald: { 400: '#34d399', 50: '#ecfdf5', 500: '#10b981' },
+                        amber: { 500: '#f59e0b', 50: '#fffbeb', 200: '#fde68a' },
+                        rose: { 500: '#f43f5e', 50: '#fff1f2' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            overscroll-behavior-y: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .app-container {
+            max-width: 480px;
+            margin: 0 auto;
+            background-color: white;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }
+
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up { animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
+
+        .checked-text { text-decoration: line-through; color: #9ca3af; }
+    </style>
+</head>
+<body>
+    <div class="app-container" id="app">
+        <!-- Dynamic Content Injected Here -->
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'martInApp_v2';
+        const DEFAULT_STORES = ['Shoprite', 'Checkers', 'Spar', 'PicknPay', 'Woolworths', 'Busy Corner'];
+        
+        const defaultState = {
+            hasSeenWelcome: false,
+            currentView: 'welcome', // welcome, plan, shop, history
+            stores: [...DEFAULT_STORES],
+            activeList: [], // { id, name, isChecked, price, store }
+            receipts: [], // { id, date, store, total, items }
+            selectedShopStore: null // Tracks which store user is currently shopping in
+        };
+
+        let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState;
+
+        // Auto-fix state if migrating from older versions
+        if(state.currentView === 'login') state.currentView = 'plan';
+        if(!state.stores) {
+            // Move over old custom stores into the new flexible list
+            state.stores = [...DEFAULT_STORES, ...(state.customStores || [])];
+        }
+
+        function saveState() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            render();
+        }
+
+        function getStores() {
+            return state.stores;
+        }
+
+        function escapeHTML(str) {
+            if(!str) return '';
+            return str.replace(/[&<>'"]/g, 
+                tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag])
+            );
+        }
+
+        function generateId() {
+            return Math.random().toString(36).substr(2, 9);
+        }
+
+        const icons = {
+            cart: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>`,
+            list: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>`,
+            history: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`,
+            plus: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>`,
+            trash: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>`,
+            check: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>`,
+            share: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>`,
+            store: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>`,
+            move: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>`,
+            home: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>`,
+            martInCart: `<svg xmlns="http://www.w3.org/2000/svg" class="h-32 w-32 mx-auto" viewBox="0 0 100 100">
+                <path d="M 15 20 L 85 20 L 75 65 L 25 65 Z" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M 5 10 L 10 10 L 15 20" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="35" cy="80" r="7" fill="currentColor"/>
+                <circle cx="65" cy="80" r="7" fill="currentColor"/>
+                <text x="50" y="48" font-family="Inter, sans-serif" font-weight="900" font-size="16" fill="currentColor" text-anchor="middle">Mart-In</text>
+            </svg>`
+        };
+
+        window.startApp = function() {
+            state.hasSeenWelcome = true;
+            state.currentView = 'plan';
+            saveState();
+        };
+
+        window.switchView = function(view) {
+            state.currentView = view;
+            if(view !== 'shop') state.selectedShopStore = null; // Reset shop mode when leaving
+            saveState();
+        };
+
+        window.showToast = function(message, type = 'success') {
+            const toast = document.createElement('div');
+            const bg = type === 'error' ? 'bg-amber-500' : 'bg-emerald-500';
+            toast.className = `fixed top-4 left-1/2 transform -translate-x-1/2 ${bg} text-white px-5 py-3 rounded-full shadow-lg z-[100] animate-slide-up text-sm font-bold transition-opacity duration-300 whitespace-nowrap`;
+            toast.innerText = message;
+            document.getElementById('app').appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        };
+
+        window.addItem = function(e) {
+            e.preventDefault();
+            const input = document.getElementById('new-item');
+            const storeSelect = document.getElementById('new-item-store');
+            const name = input.value.trim();
+            const store = storeSelect.value;
+            
+            if(!name) return;
+
+            state.activeList.push({
+                id: generateId(),
+                name: name,
+                isChecked: false,
+                price: 0,
+                store: store
+            });
+            input.value = '';
+            saveState();
+            setTimeout(() => document.getElementById('new-item').focus(), 50);
+        };
+
+        window.deleteItem = function(id) {
+            state.activeList = state.activeList.filter(i => i.id !== id);
+            saveState();
+        };
+
+        window.shareList = async function() {
+            if(state.activeList.length === 0) return showToast("List is empty!", "error");
+            
+            let text = "🛒 *Mart-In Shopping List*\n\n";
+            const stores = [...new Set(state.activeList.map(i => i.store))];
+            
+            stores.forEach(store => {
+                text += `*${store}*\n`;
+                const items = state.activeList.filter(i => i.store === store);
+                items.forEach(item => {
+                    text += `- ${item.name}\n`;
+                });
+                text += "\n";
+            });
+
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: 'My Shopping List',
+                        text: text
+                    });
+                } catch (err) {
+                    console.log('Error sharing', err);
+                }
+            } else {
+                // Fallback to clipboard
+                const el = document.createElement('textarea');
+                el.value = text;
+                document.body.appendChild(el);
+                el.select();
+                document.execCommand('copy');
+                document.body.removeChild(el);
+                showToast("List copied to clipboard!");
+            }
+        };
+
+        window.shareReceipt = async function(id) {
+            const receipt = state.receipts.find(r => r.id === id);
+            if(!receipt) return;
+            
+            const dateStr = new Date(receipt.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            
+            let text = `🧾 *Mart-In Receipt*\n`;
+            text += `🏪 Store: ${receipt.store}\n`;
+            text += `📅 Date: ${dateStr}\n\n`;
+            
+            receipt.items.forEach(item => {
+                text += `- ${item.name}: R ${item.price.toFixed(2)}\n`;
+            });
+            
+            text += `\n💰 *Total Spent: R ${receipt.total.toFixed(2)}*\n`;
+
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: `Receipt from ${receipt.store}`,
+                        text: text
+                    });
+                } catch (err) {
+                    console.log('Error sharing', err);
+                }
+            } else {
+                const el = document.createElement('textarea');
+                el.value = text;
+                document.body.appendChild(el);
+                el.select();
+                document.execCommand('copy');
+                document.body.removeChild(el);
+                showToast("Receipt copied to clipboard!");
+            }
+        };
+
+        window.openStoreManager = function() {
+            const modalHtml = `
+                <div id="store-modal" class="fixed inset-0 bg-gray-900 bg-opacity-60 z-[60] flex items-end justify-center p-4" onclick="closeModal('store-modal')">
+                    <div class="bg-white rounded-3xl w-full max-w-sm p-6 pb-8 animate-slide-up relative" onclick="event.stopPropagation()">
+                        <h2 class="text-xl font-bold mb-4">Manage Stores</h2>
+                        
+                        <div class="flex gap-2 mb-6">
+                            <input type="text" id="new-store-name" placeholder="Add store..." class="flex-1 border rounded-xl px-4 py-2 bg-gray-50 focus:ring-2 focus:ring-indigo-600 outline-none">
+                            <button onclick="addStore()" class="bg-indigo-600 text-white px-4 rounded-xl font-bold hover:bg-indigo-700">Add</button>
+                        </div>
+                        
+                        <div class="max-h-60 overflow-y-auto hide-scrollbar space-y-2">
+                            ${getStores().map(store => `
+                                <div class="flex justify-between items-center p-3 border rounded-xl bg-gray-50">
+                                    <span class="font-medium text-gray-800">${escapeHTML(store)}</span>
+                                    <button onclick="removeStore('${escapeHTML(store)}')" class="text-rose-500 p-1 hover:bg-rose-50 rounded" title="Delete Store">${icons.trash}</button>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <button onclick="closeModal('store-modal')" class="w-full mt-4 bg-gray-100 text-gray-800 font-bold py-3 rounded-xl">Done</button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        };
+
+        window.addStore = function() {
+            const input = document.getElementById('new-store-name');
+            const name = input.value.trim();
+            if(name && !getStores().includes(name)) {
+                state.stores.push(name);
+                saveState();
+                closeModal('store-modal');
+                openStoreManager(); // Re-render modal
+            }
+        };
+
+        window.removeStore = function(name) {
+            if(state.stores.length <= 1) {
+                return showToast("You must have at least one store!", "error");
+            }
+            state.stores = state.stores.filter(s => s !== name);
+            // Move items from deleted store to first available store to prevent orphaning
+            const fallback = state.stores[0];
+            state.activeList.forEach(item => {
+                if(item.store === name) item.store = fallback;
+            });
+            saveState();
+            closeModal('store-modal');
+            openStoreManager();
+        };
+
+        window.openMoveModal = function(itemId) {
+            const item = state.activeList.find(i => i.id === itemId);
+            if(!item) return;
+            
+            const modalHtml = `
+                <div id="move-modal" class="fixed inset-0 bg-gray-900 bg-opacity-60 z-[60] flex items-center justify-center p-4" onclick="closeModal('move-modal')">
+                    <div class="bg-white rounded-3xl w-full max-w-sm p-6 animate-slide-up" onclick="event.stopPropagation()">
+                        <h2 class="text-xl font-bold mb-2">Move Item</h2>
+                        <p class="text-gray-500 mb-4">Where do you want to buy <strong>${escapeHTML(item.name)}</strong>?</p>
+                        
+                        <div class="space-y-2 max-h-60 overflow-y-auto hide-scrollbar mb-4">
+                            ${getStores().map(store => `
+                                <button onclick="moveItem('${itemId}', '${escapeHTML(store)}')" class="w-full text-left p-3 rounded-xl border ${item.store === store ? 'bg-indigo-50 border-indigo-200 text-indigo-700 font-bold' : 'bg-white border-gray-100'} hover:bg-gray-50 transition-colors">
+                                    ${escapeHTML(store)}
+                                </button>
+                            `).join('')}
+                        </div>
+                        <button onclick="closeModal('move-modal')" class="w-full bg-gray-100 text-gray-800 font-bold py-3 rounded-xl">Cancel</button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        };
+
+        window.moveItem = function(itemId, newStore) {
+            const item = state.activeList.find(i => i.id === itemId);
+            if(item) {
+                item.store = newStore;
+                saveState();
+            }
+            closeModal('move-modal');
+        };
+
+        window.closeModal = function(id) {
+            const el = document.getElementById(id);
+            if(el) el.remove();
+        };
+
+        window.startShoppingStore = function(storeName) {
+            state.selectedShopStore = storeName;
+            saveState();
+        };
+
+        let currentEditingItemId = null;
+
+        // Searches history for the last paid price of an item
+        function getLastPrice(itemName) {
+            const normalizedName = itemName.toLowerCase().trim();
+            for (let i = 0; i < state.receipts.length; i++) {
+                const foundItem = state.receipts[i].items.find(ri => ri.name.toLowerCase().trim() === normalizedName);
+                if (foundItem && foundItem.price > 0) {
+                    return { price: foundItem.price, store: state.receipts[i].store, date: state.receipts[i].date };
+                }
+            }
+            return null;
+        }
+
+        window.openPriceModal = function(id) {
+            currentEditingItemId = id;
+            const item = state.activeList.find(i => i.id === id);
+            
+            const lastPriceData = getLastPrice(item.name);
+            let historyHtml = '';
+            if (lastPriceData) {
+                historyHtml = `<div class="bg-indigo-50 text-indigo-700 p-3 rounded-xl mb-4 text-sm font-medium border border-indigo-100 flex items-center gap-2">
+                    ${icons.history} Last paid: R ${lastPriceData.price.toFixed(2)} at ${escapeHTML(lastPriceData.store)}
+                </div>`;
+            }
+
+            const modalHtml = `
+                <div id="price-modal" class="fixed inset-0 bg-gray-900 bg-opacity-60 z-[70] flex items-end sm:items-center justify-center p-4 animate-fade-in" onclick="closeModal('price-modal')">
+                    <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-sm p-6 pb-8 animate-slide-up relative" onclick="event.stopPropagation()">
+                        <button onclick="closeModal('price-modal')" class="absolute top-4 right-5 text-gray-400 hover:text-gray-600 text-2xl font-bold leading-none">&times;</button>
+                        
+                        <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Pricing</h3>
+                        <h2 class="text-2xl font-bold text-gray-900 mb-4 truncate">${escapeHTML(item.name)}</h2>
+                        
+                        ${historyHtml}
+                        
+                        <div class="relative mb-6">
+                            <span class="absolute left-4 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-gray-400">R</span>
+                            <input type="number" id="modal-price-input" inputmode="decimal" step="0.01" placeholder="0.00" value="${item.price > 0 ? item.price : ''}"
+                                class="w-full text-4xl font-bold text-center pl-10 pr-4 py-4 rounded-2xl bg-gray-100 border-2 border-transparent focus:border-indigo-600 focus:bg-white outline-none transition-all">
+                        </div>
+
+                        <div class="flex gap-3 mb-6">
+                            <button onclick="addQuickPrice(10)" class="flex-1 bg-indigo-50 text-indigo-700 font-bold py-3 rounded-xl border border-indigo-100 active:bg-indigo-200 transition-colors">+ R10</button>
+                            <button onclick="addQuickPrice(50)" class="flex-1 bg-indigo-50 text-indigo-700 font-bold py-3 rounded-xl border border-indigo-100 active:bg-indigo-200 transition-colors">+ R50</button>
+                        </div>
+
+                        <button onclick="saveItemPrice()" class="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg shadow-indigo-300 hover:bg-indigo-700 active:scale-[0.98] transition-all text-lg">
+                            Confirm Price
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            setTimeout(() => document.getElementById('modal-price-input').focus(), 100);
+        };
+
+        window.addQuickPrice = function(amount) {
+            const input = document.getElementById('modal-price-input');
+            let current = parseFloat(input.value) || 0;
+            input.value = (current + amount).toFixed(2);
+        };
+
+        window.saveItemPrice = function() {
+            if(!currentEditingItemId) return;
+            const input = document.getElementById('modal-price-input');
+            const price = parseFloat(input.value) || 0;
+            
+            const index = state.activeList.findIndex(i => i.id === currentEditingItemId);
+            if(index !== -1) {
+                state.activeList[index].price = price;
+                state.activeList[index].isChecked = true; 
+            }
+            closeModal('price-modal');
+            saveState();
+        };
+
+        window.checkout = function() {
+            if(!state.selectedShopStore) return;
+            
+            // Only checkout checked items for the CURRENTLY selected store
+            const storeItems = state.activeList.filter(i => i.store === state.selectedShopStore);
+            const checkedItems = storeItems.filter(i => i.isChecked);
+
+            if(checkedItems.length === 0) {
+                return showToast("No items checked off yet!", "error");
+            }
+            
+            const totalCost = checkedItems.reduce((sum, item) => sum + item.price, 0);
+            
+            const receipt = {
+                id: generateId(),
+                date: new Date().toISOString(),
+                store: state.selectedShopStore,
+                total: totalCost,
+                items: [...checkedItems]
+            };
+
+            state.receipts.unshift(receipt);
+            
+            // Remove checked items for this store from the active list
+            state.activeList = state.activeList.filter(i => !(i.store === state.selectedShopStore && i.isChecked));
+            
+            // Leave shopping mode and go to history
+            state.selectedShopStore = null; 
+            state.currentView = 'history';
+            saveState();
+            showToast("Receipt saved successfully!");
+        };
+
+        window.viewReceiptDetails = function(id) {
+            const receipt = state.receipts.find(r => r.id === id);
+            if(!receipt) return;
+            
+            let itemsHtml = receipt.items.map(i => 
+                `<div class="flex justify-between text-sm py-2 border-b border-gray-100 last:border-0">
+                    <span class="text-gray-700">${escapeHTML(i.name)}</span>
+                    <span class="font-medium text-gray-900">R ${i.price.toFixed(2)}</span>
+                </div>`
+            ).join('');
+
+            const date = new Date(receipt.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+            const modalHtml = `
+                <div id="receipt-modal" class="fixed inset-0 bg-gray-900 bg-opacity-60 z-[80] flex justify-center items-end sm:items-center p-4 animate-fade-in" onclick="closeModal('receipt-modal')">
+                    <div class="bg-white rounded-3xl w-full max-w-sm p-6 animate-slide-up" onclick="event.stopPropagation()">
+                        <div class="flex justify-between items-start mb-4">
+                            <div>
+                                <h3 class="text-xl font-bold text-gray-900">${escapeHTML(receipt.store)}</h3>
+                                <div class="text-sm text-gray-500 mt-1">${date}</div>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="shareReceipt('${id}')" class="bg-indigo-50 text-indigo-600 p-2 rounded-lg hover:bg-indigo-100 transition-colors shadow-sm" title="Share Receipt">
+                                    ${icons.share}
+                                </button>
+                                <div class="bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-lg text-sm font-bold border border-emerald-100 flex items-center">
+                                    Paid
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="bg-gray-50 rounded-2xl p-4 max-h-60 overflow-y-auto mb-4 hide-scrollbar border border-gray-100">
+                            ${itemsHtml}
+                        </div>
+                        
+                        <div class="flex justify-between items-center bg-indigo-50 p-4 rounded-2xl border border-indigo-100">
+                            <span class="font-bold text-indigo-900">Total Spent</span>
+                            <span class="font-black text-indigo-700 text-xl">R ${receipt.total.toFixed(2)}</span>
+                        </div>
+                        
+                        <button onclick="closeModal('receipt-modal')" class="w-full mt-4 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 rounded-xl transition-colors">Close</button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        }
+
+        function renderHeader(title, rightAction = '') {
+            return `
+                <header class="bg-indigo-600 text-white p-5 pt-6 shadow-md z-10 flex-shrink-0 flex justify-between items-center rounded-b-2xl">
+                    <h1 class="text-2xl font-bold tracking-tight">${title}</h1>
+                    ${rightAction}
+                </header>
+            `;
+        }
+
+        function renderBottomNav() {
+            const views = [
+                { id: 'welcome', icon: icons.home, label: 'Home' },
+                { id: 'plan', icon: icons.list, label: 'Plan' },
+                { id: 'shop', icon: icons.cart, label: 'Shop', highlight: true },
+                { id: 'history', icon: icons.history, label: 'History' }
+            ];
+
+            const navItems = views.map(v => {
+                const isActive = state.currentView === v.id;
+                if (v.highlight) {
+                    return `
+                        <button onclick="switchView('${v.id}')" class="flex flex-col items-center p-2 relative group outline-none">
+                            <div class="absolute -top-6 bg-indigo-600 text-white p-4 rounded-full shadow-lg shadow-indigo-300 transform transition-transform group-active:scale-95 ${isActive ? 'ring-4 ring-indigo-100' : 'ring-4 ring-white'}">
+                                ${v.icon}
+                            </div>
+                            <span class="text-[11px] mt-8 font-bold ${isActive ? 'text-indigo-600' : 'text-gray-400'}">${v.label}</span>
+                        </button>
+                    `;
+                }
+                return `
+                    <button onclick="switchView('${v.id}')" class="flex flex-col items-center p-2 outline-none transition-colors ${isActive ? 'text-indigo-600' : 'text-gray-400 hover:text-indigo-400'}">
+                        ${v.icon}
+                        <span class="text-[11px] mt-1 font-bold">${v.label}</span>
+                    </button>
+                `;
+            }).join('');
+
+            return `
+                <nav class="bg-white border-t border-gray-100 flex justify-around items-center px-4 pb-6 pt-2 flex-shrink-0 z-10 relative">
+                    ${navItems}
+                </nav>
+            `;
+        }
+
+        function renderWelcome() {
+            return `
+                <div class="flex-1 flex flex-col items-center justify-center p-8 bg-gradient-to-b from-indigo-50 to-white text-center">
+                    <div class="text-indigo-600 mb-6 animate-slide-up">
+                        ${icons.martInCart}
+                    </div>
+                    <h1 class="text-4xl font-black text-gray-900 mb-4 animate-slide-up" style="animation-delay: 0.1s">Welcome to Mart-In</h1>
+                    <p class="text-gray-500 mb-10 text-lg leading-relaxed animate-slide-up" style="animation-delay: 0.2s">
+                        Plan your groceries, track your spending, and stop guessing how much things cost.
+                    </p>
+                    <button onclick="startApp()" class="w-full max-w-xs bg-indigo-600 text-white font-bold text-lg py-4 rounded-2xl shadow-xl shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition-all animate-slide-up" style="animation-delay: 0.3s">
+                        Start Shopping
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderPlan() {
+            // Group items by store
+            const grouped = {};
+            const availableStores = getStores();
+            availableStores.forEach(s => grouped[s] = []);
+            
+            state.activeList.forEach(item => {
+                if(grouped[item.store]) grouped[item.store].push(item);
+                else { grouped[item.store] = [item]; availableStores.push(item.store); } // Fallback for deleted stores
+            });
+
+            let listHtml = '';
+            let hasItems = false;
+
+            availableStores.forEach(store => {
+                const items = grouped[store];
+                if(items && items.length > 0) {
+                    hasItems = true;
+                    listHtml += `
+                        <div class="mb-6 animate-fade-in">
+                            <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 px-2 flex items-center gap-2">
+                                ${icons.store} ${escapeHTML(store)}
+                            </h3>
+                            <div class="space-y-2">
+                                ${items.map(item => `
+                                    <div class="flex justify-between items-center p-4 bg-white rounded-2xl shadow-sm border border-gray-100 group">
+                                        <span class="font-medium text-gray-800 text-lg">${escapeHTML(item.name)}</span>
+                                        <div class="flex gap-1">
+                                            <button onclick="openMoveModal('${item.id}')" class="p-2 text-gray-400 hover:bg-gray-50 rounded-xl transition-colors">
+                                                ${icons.move}
+                                            </button>
+                                            <button onclick="deleteItem('${item.id}')" class="p-2 text-rose-400 hover:bg-rose-50 rounded-xl transition-colors">
+                                                ${icons.trash}
+                                            </button>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            if(!hasItems) {
+                listHtml = `<div class="text-center py-16 text-gray-400 flex flex-col items-center">
+                    <div class="p-5 bg-white shadow-sm rounded-full mb-4 border border-gray-100">${icons.list}</div>
+                    <p class="text-lg">Your list is empty.<br>Add some items above!</p>
+                </div>`;
+            }
+
+            const headerRight = `
+                <div class="flex gap-3">
+                    <button onclick="openStoreManager()" class="bg-indigo-700/50 hover:bg-indigo-700 p-2 rounded-xl transition-colors" title="Manage Stores">
+                        ${icons.store}
+                    </button>
+                    <button onclick="shareList()" class="bg-indigo-700/50 hover:bg-indigo-700 p-2 rounded-xl transition-colors">
+                        ${icons.share}
+                    </button>
+                </div>
+            `;
+
+            return `
+                ${renderHeader('Kitchen Table', headerRight)}
+                <main class="flex-1 overflow-y-auto p-4 bg-gray-50 hide-scrollbar pb-24">
+                    
+                    <form onsubmit="addItem(event)" class="mb-8 sticky top-0 z-10 bg-gray-50 pt-2 pb-4 -mx-4 px-4">
+                        <div class="flex flex-col gap-2 p-3 bg-white shadow-sm rounded-2xl border border-gray-100">
+                            <input type="text" id="new-item" placeholder="What do you need?" required autocomplete="off"
+                                class="w-full px-2 py-2 text-lg font-medium border-0 focus:ring-0 outline-none text-gray-900 placeholder-gray-400">
+                            <div class="flex gap-2">
+                                <select id="new-item-store" class="flex-1 bg-gray-100 text-gray-700 text-sm font-medium rounded-xl px-3 py-3 outline-none focus:ring-2 focus:ring-indigo-600 appearance-none">
+                                    ${getStores().map(s => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('')}
+                                </select>
+                                <button type="submit" class="bg-indigo-600 text-white px-6 rounded-xl font-bold hover:bg-indigo-700 transition-colors shadow-md shadow-indigo-200">
+                                    Add
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+
+                    ${listHtml}
+                </main>
+                ${renderBottomNav()}
+            `;
+        }
+
+        function renderShop() {
+            // MODE 1: Select Store
+            if(!state.selectedShopStore) {
+                // Find stores that actually have items
+                const storesWithItems = [...new Set(state.activeList.map(i => i.store))];
+                
+                let storeCards = storesWithItems.length === 0 
+                    ? `<div class="text-center py-10 text-gray-400">Your list is completely empty.</div>`
+                    : storesWithItems.map(store => {
+                        const count = state.activeList.filter(i => i.store === store).length;
+                        return `
+                            <button onclick="startShoppingStore('${escapeHTML(store)}')" class="w-full flex justify-between items-center bg-white p-5 rounded-2xl shadow-sm border border-gray-100 mb-3 hover:border-indigo-300 active:scale-95 transition-all group">
+                                <div class="flex items-center gap-4">
+                                    <div class="bg-indigo-50 text-indigo-600 p-3 rounded-xl group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+                                        ${icons.store}
+                                    </div>
+                                    <div class="text-left">
+                                        <h3 class="font-bold text-gray-900 text-lg">${escapeHTML(store)}</h3>
+                                        <p class="text-sm text-gray-500">${count} items</p>
+                                    </div>
+                                </div>
+                                <div class="text-indigo-400">➔</div>
+                            </button>
+                        `;
+                    }).join('');
+
+                return `
+                    ${renderHeader('Select Store')}
+                    <main class="flex-1 overflow-y-auto p-4 bg-gray-50 hide-scrollbar">
+                        <p class="text-gray-500 font-medium mb-4 px-2">Where are you shopping right now?</p>
+                        ${storeCards}
+                    </main>
+                    ${renderBottomNav()}
+                `;
+            }
+
+            // MODE 2: Active Shopping Mode for selected store
+            const storeItems = state.activeList.filter(i => i.store === state.selectedShopStore);
+            
+            const listHtml = storeItems.length === 0
+                ? `<div class="text-center py-10 text-gray-400">All done here!</div>`
+                : storeItems.map(item => `
+                    <div onclick="openPriceModal('${item.id}')" 
+                        class="flex justify-between items-center p-4 bg-white mb-3 rounded-2xl border-l-4 ${item.isChecked ? 'border-emerald-400 bg-emerald-50/20' : 'border-amber-400 shadow-sm'} cursor-pointer active:scale-95 transition-all">
+                        <div class="flex items-center gap-4">
+                            <div class="w-7 h-7 rounded-full border-2 ${item.isChecked ? 'border-emerald-400 bg-emerald-400 text-white' : 'border-gray-300'} flex items-center justify-center flex-shrink-0 transition-colors">
+                                ${item.isChecked ? icons.check : ''}
+                            </div>
+                            <span class="font-bold ${item.isChecked ? 'checked-text' : 'text-gray-900'} text-lg">${escapeHTML(item.name)}</span>
+                        </div>
+                        <div class="font-bold text-gray-700">
+                            ${item.price > 0 ? 'R ' + item.price.toFixed(2) : '<span class="text-amber-500 text-xs font-bold border-2 border-amber-200 bg-amber-50 px-2 py-1.5 rounded-lg">Tap to Price</span>'}
+                        </div>
+                    </div>
+                `).join('');
+
+            const liveTotal = storeItems.filter(i => i.isChecked).reduce((sum, item) => sum + item.price, 0);
+            
+            const switchBtn = `<button onclick="startShoppingStore(null)" class="text-xs bg-indigo-700/50 hover:bg-indigo-700 px-3 py-1.5 rounded-lg font-bold transition-colors">Switch Store</button>`;
+
+            return `
+                ${renderHeader(escapeHTML(state.selectedShopStore), switchBtn)}
+                
+                <main class="flex-1 overflow-y-auto p-4 bg-gray-50 hide-scrollbar pb-40">
+                    ${listHtml}
+                </main>
+
+                <!-- Floating Checkout Card -->
+                <div class="absolute bottom-28 left-4 right-4 bg-indigo-900 text-white shadow-2xl rounded-3xl p-5 z-20 border border-indigo-800">
+                    <div class="flex justify-between items-end mb-4">
+                        <div>
+                            <span class="text-indigo-300 text-sm font-bold uppercase tracking-wider block mb-1">Live Total</span>
+                            <span class="text-4xl font-black">R ${liveTotal.toFixed(2)}</span>
+                        </div>
+                        <div class="text-indigo-300 text-sm font-medium mb-1">
+                            ${storeItems.filter(i=>i.isChecked).length} / ${storeItems.length} items
+                        </div>
+                    </div>
+                    <button onclick="checkout()" class="w-full bg-emerald-400 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-emerald-500 active:scale-[0.98] transition-all text-lg flex items-center justify-center gap-2">
+                        ${icons.check} Generate Receipt
+                    </button>
+                </div>
+
+                ${renderBottomNav()}
+            `;
+        }
+
+        function renderHistory() {
+            // Analytics: Calculate current month spending
+            const currentMonth = new Date().getMonth();
+            const currentYear = new Date().getFullYear();
+            
+            const monthlyTotal = state.receipts.reduce((sum, receipt) => {
+                const date = new Date(receipt.date);
+                if(date.getMonth() === currentMonth && date.getFullYear() === currentYear) {
+                    return sum + receipt.total;
+                }
+                return sum;
+            }, 0);
+
+            const monthName = new Date().toLocaleString('default', { month: 'long' });
+
+            const historyHtml = state.receipts.length === 0
+                ? `<div class="text-center py-10 text-gray-400 flex flex-col items-center mt-10"><div class="p-5 bg-white shadow-sm rounded-full mb-4 border border-gray-100">${icons.history}</div><p class="text-lg">No past trips yet.<br>Time to go shopping!</p></div>`
+                : state.receipts.map(receipt => {
+                    const dateObj = new Date(receipt.date);
+                    const dateStr = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+                    
+                    return `
+                    <div onclick="viewReceiptDetails('${receipt.id}')" class="bg-white p-5 rounded-2xl mb-4 shadow-sm border border-gray-100 cursor-pointer active:scale-95 transition-transform">
+                        <div class="flex justify-between items-start mb-3">
+                            <div class="flex items-center gap-3">
+                                <div class="bg-indigo-50 p-2 rounded-xl text-indigo-600">${icons.store}</div>
+                                <div>
+                                    <h3 class="font-bold text-gray-900 text-lg">${escapeHTML(receipt.store)}</h3>
+                                    <p class="text-xs text-gray-500 font-medium">${dateStr}</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <span class="block text-xl font-black text-indigo-600">R ${receipt.total.toFixed(2)}</span>
+                            </div>
+                        </div>
+                        <div class="flex gap-2 flex-wrap">
+                            ${receipt.items.slice(0, 3).map(i => `<span class="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-md font-medium">${escapeHTML(i.name)}</span>`).join('')}
+                            ${receipt.items.length > 3 ? `<span class="text-xs bg-gray-100 text-gray-500 px-2 py-1 rounded-md font-medium">+${receipt.items.length - 3} more</span>` : ''}
+                        </div>
+                    </div>
+                `}).join('');
+
+            return `
+                ${renderHeader('Digital Shoebox')}
+                
+                <main class="flex-1 overflow-y-auto p-4 bg-gray-50 hide-scrollbar pb-24">
+                    
+                    <!-- Spending Analytics Card -->
+                    <div class="bg-gradient-to-br from-indigo-600 to-indigo-800 rounded-3xl p-6 text-white mb-6 shadow-lg shadow-indigo-200 relative overflow-hidden">
+                        <div class="absolute right-0 top-0 opacity-10 transform translate-x-1/4 -translate-y-1/4">
+                            <svg width="150" height="150" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.31-8.86c-1.77-.45-2.34-.94-2.34-1.67 0-.84.79-1.43 2.1-1.43 1.38 0 1.9.66 1.94 1.64h1.71c-.05-1.34-.87-2.57-2.49-2.97V5H10.9v1.69c-1.51.32-2.72 1.3-2.72 2.81 0 1.79 1.49 2.69 3.66 3.21 1.95.46 2.34 1.15 2.34 1.87 0 .53-.39 1.64-2.1 1.64-1.71 0-2.28-.92-2.36-1.79H8.01c.1 1.58 1.1 2.76 2.88 3.14V19h2.36v-1.66c1.83-.34 2.82-1.42 2.82-2.91 0-2.34-2-2.83-3.76-3.29z"/></svg>
+                        </div>
+                        <h3 class="text-indigo-200 text-sm font-bold uppercase tracking-wider mb-1">${monthName} Spending</h3>
+                        <div class="text-4xl font-black">R ${monthlyTotal.toFixed(2)}</div>
+                    </div>
+
+                    ${historyHtml}
+                </main>
+                ${renderBottomNav()}
+            `;
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            
+            if (!state.hasSeenWelcome || state.currentView === 'welcome') {
+                app.innerHTML = renderWelcome();
+            } else if (state.currentView === 'plan') {
+                app.innerHTML = renderPlan();
+            } else if (state.currentView === 'shop') {
+                app.innerHTML = renderShop();
+            } else if (state.currentView === 'history') {
+                app.innerHTML = renderHistory();
+            }
+        }
+
+        // Initialize application on load
+        window.addEventListener('DOMContentLoaded', () => {
+            render();
+        });
+
+    </script>
+</body>
+</html>
+
+```
